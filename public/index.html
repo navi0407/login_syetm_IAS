@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Secure Login</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="card">
+    <h1>Secure Login</h1>
+    <p class="sub">Information Assurance and Security final project</p>
+
+    <div id="tabs" class="tabs" role="tablist">
+      <button id="tabLogin" type="button">Log in</button>
+      <button id="tabRegister" type="button">Create account</button>
+    </div>
+
+    <form id="loginForm" autocomplete="on" hidden>
+      <label for="lUser">Username</label>
+      <input id="lUser" name="username" maxlength="30" autocomplete="username" required>
+      <label for="lPass">Password</label>
+      <input id="lPass" name="password" type="password" maxlength="72" autocomplete="current-password" required>
+      <button type="submit">Log in</button>
+    </form>
+
+    <form id="registerForm" autocomplete="on" hidden>
+      <label for="rUser">Username</label>
+      <input id="rUser" maxlength="30" pattern="[A-Za-z0-9_]{3,30}" autocomplete="username" required>
+      <label for="rEmail">Email</label>
+      <input id="rEmail" type="email" maxlength="100" autocomplete="email" required>
+      <label for="rPass">Password</label>
+      <input id="rPass" type="password" maxlength="72" autocomplete="new-password" required>
+      <ul id="rules" class="rules">
+        <li data-r="len">At least 12 characters</li>
+        <li data-r="up">An upper-case letter</li>
+        <li data-r="low">A lower-case letter</li>
+        <li data-r="num">A number</li>
+      </ul>
+      <label class="check"><input id="rConsent" type="checkbox" required>
+        I agree to the collection of my username and email to run this system (Data Privacy Act).</label>
+      <button type="submit">Create account</button>
+    </form>
+
+    <section id="dash" hidden>
+      <h2>Hello, <span id="who"></span></h2>
+      <p>You are logged in. Your session ends after 15 minutes.</p>
+      <button id="logoutBtn" type="button">Log out</button>
+      <div id="logs" hidden>
+        <h3>Audit log (admin only)</h3>
+        <div class="scroll"><table>
+          <thead><tr><th>Time</th><th>User</th><th>Event</th><th>IP</th></tr></thead>
+          <tbody id="logBody"></tbody>
+        </table></div>
+      </div>
+    </section>
+
+    <p id="msg" role="status" aria-live="polite"></p>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
