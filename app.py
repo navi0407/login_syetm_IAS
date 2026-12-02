@@ -32,11 +32,23 @@ Talisman(app, force_https=IS_PROD, content_security_policy=CSP)  # secure header
 limiter = Limiter(get_remote_address, app=app, storage_uri="memory://")  # Availability
 
 
+# def get_db():
+#     return pymysql.connect(
+#         host=os.getenv("DB_HOST"), user=os.getenv("DB_USER"),
+#         password=os.getenv("DB_PASS"), database=os.getenv("DB_NAME"),
+#         cursorclass=pymysql.cursors.DictCursor, autocommit=True)
 def get_db():
     return pymysql.connect(
-        host=os.getenv("DB_HOST"), user=os.getenv("DB_USER"),
-        password=os.getenv("DB_PASS"), database=os.getenv("DB_NAME"),
-        cursorclass=pymysql.cursors.DictCursor, autocommit=True)
+        host=os.getenv("DB_HOST"),
+        port=int(os.getenv("DB_PORT", 4000)),
+        user=os.getenv("DB_USER"),
+        password=os.getenv("DB_PASS"),
+        database=os.getenv("DB_NAME"),
+        cursorclass=pymysql.cursors.DictCursor,
+        autocommit=True,
+        ssl_verify_cert=True,
+        ssl_verify_identity=True
+    )
 
 
 def log(user_id, name, event):                        # Non-repudiation: audit trail
