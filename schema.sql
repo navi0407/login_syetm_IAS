@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS users (
   username VARCHAR(30) NOT NULL UNIQUE,
   email VARCHAR(100) NOT NULL UNIQUE,
   password_hash VARCHAR(100) NOT NULL,          
-  role ENUM('user','admin') NOT NULL DEFAULT 'user',  -
+  role ENUM('user','admin') NOT NULL DEFAULT 'user',
   failed_attempts TINYINT NOT NULL DEFAULT 0,
   locked_until DATETIME NULL,
   consent_at DATETIME NOT NULL,                 

@@ -1,62 +1,152 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Secure Login</title>
-  <link rel="stylesheet" href="style.css">
-</head>
-<body>
-  <main class="card">
-    <h1>Secure Login</h1>
-    <p class="sub">Information Assurance and Security final project</p>
-
-    <div id="tabs" class="tabs" role="tablist">
-      <button id="tabLogin" type="button">Log in</button>
-      <button id="tabRegister" type="button">Create account</button>
-    </div>
-
-    <form id="loginForm" autocomplete="on" hidden>
-      <label for="lUser">Username</label>
-      <input id="lUser" name="username" maxlength="30" autocomplete="username" required>
-      <label for="lPass">Password</label>
-      <input id="lPass" name="password" type="password" maxlength="72" autocomplete="current-password" required>
-      <button type="submit">Log in</button>
-    </form>
-
-    <form id="registerForm" autocomplete="on" hidden>
-      <label for="rUser">Username</label>
-      <input id="rUser" maxlength="30" pattern="[A-Za-z0-9_]{3,30}" autocomplete="username" required>
-      <label for="rEmail">Email</label>
-      <input id="rEmail" type="email" maxlength="100" autocomplete="email" required>
-      <label for="rPass">Password</label>
-      <input id="rPass" type="password" maxlength="72" autocomplete="new-password" required>
-      <ul id="rules" class="rules">
-        <li data-r="len">At least 12 characters</li>
-        <li data-r="up">An upper-case letter</li>
-        <li data-r="low">A lower-case letter</li>
-        <li data-r="num">A number</li>
-      </ul>
-      <label class="check"><input id="rConsent" type="checkbox" required>
-        I agree to the collection of my username and email to run this system (Data Privacy Act).</label>
-      <button type="submit">Create account</button>
-    </form>
-
-    <section id="dash" hidden>
-      <h2>Hello, <span id="who"></span></h2>
-      <p>You are logged in. Your session ends after 15 minutes.</p>
-      <button id="logoutBtn" type="button">Log out</button>
-      <div id="logs" hidden>
-        <h3>Audit log (admin only)</h3>
-        <div class="scroll"><table>
-          <thead><tr><th>Time</th><th>User</th><th>Event</th><th>IP</th></tr></thead>
-          <tbody id="logBody"></tbody>
-        </table></div>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Login System</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700&family=Poppins:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="#">
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Zm0 4.2 4 1.5V11c0 3-1.8 5.8-4 6.9-2.2-1.1-4-3.9-4-6.9V7.7l4-1.5Z"
+            />
+          </svg>
+          <span>Login System</span>
+        </a>
+        <nav id="topnav" class="nav" hidden aria-label="Main">
+          <a id="navDash" href="#dash">Dashboard</a>
+          <a id="navLogs" href="#logs" hidden>Audit log</a>
+          <button id="logoutBtn" class="btn btn-ghost" type="button">
+            Log out
+          </button>
+        </nav>
       </div>
-    </section>
+    </header>
 
-    <p id="msg" role="status" aria-live="polite"></p>
-  </main>
-  <script src="app.js"></script>
-</body>
+    <main class="container">
+      <section id="authCard" class="card auth-card">
+        <h1>Welcome</h1>
+        <p class="muted">Sign in or create an account to continue.</p>
+
+        <div id="tabs" class="tabs" role="tablist">
+          <button id="tabLogin" type="button" role="tab">Log in</button>
+          <button id="tabRegister" type="button" role="tab">
+            Create account
+          </button>
+        </div>
+
+        <form id="loginForm" autocomplete="on" hidden>
+          <div class="field">
+            <label for="lUser">Username</label>
+            <input
+              id="lUser"
+              name="username"
+              maxlength="30"
+              autocomplete="username"
+              required
+            />
+          </div>
+          <div class="field">
+            <label for="lPass">Password</label>
+            <input
+              id="lPass"
+              name="password"
+              type="password"
+              maxlength="72"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+          <button class="btn btn-block" type="submit">Log in</button>
+        </form>
+
+        <form id="registerForm" autocomplete="on" hidden>
+          <div class="field">
+            <label for="rUser">Username</label>
+            <input
+              id="rUser"
+              maxlength="30"
+              pattern="[A-Za-z0-9_]{3,30}"
+              autocomplete="username"
+              required
+            />
+          </div>
+          <div class="field">
+            <label for="rEmail">Email</label>
+            <input
+              id="rEmail"
+              type="email"
+              maxlength="100"
+              autocomplete="email"
+              required
+            />
+          </div>
+          <div class="field">
+            <label for="rPass">Password</label>
+            <input
+              id="rPass"
+              type="password"
+              maxlength="72"
+              autocomplete="new-password"
+              required
+            />
+            <ul id="rules" class="rules">
+              <li data-r="len">At least 12 characters</li>
+              <li data-r="up">An upper-case letter</li>
+              <li data-r="low">A lower-case letter</li>
+              <li data-r="num">A number</li>
+            </ul>
+          </div>
+          <label class="check"
+            ><input id="rConsent" type="checkbox" required />
+            <span
+              >I agree to the collection of my username and email to run this
+              system (Data Privacy Act).</span
+            ></label
+          >
+          <button class="btn btn-block" type="submit">Create account</button>
+        </form>
+
+        <p id="msg" class="alert" role="status" aria-live="polite"></p>
+      </section>
+
+      <section id="dash" hidden>
+        <div class="page-head">
+          <h1>Hello, <span id="who"></span></h1>
+          <span id="roleBadge" class="badge"></span>
+        </div>
+        <p class="muted">You are now signed in.</p>
+
+        <article id="logs" class="card" hidden>
+          <h2>Audit log</h2>
+          <p class="muted">The 50 most recent events (admin only).</p>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>User</th>
+                  <th>Event</th>
+                  <th>IP</th>
+                </tr>
+              </thead>
+              <tbody id="logBody"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+    </main>
+    <script src="app.js"></script>
+  </body>
 </html>

@@ -22,7 +22,13 @@ app.config.update(
     PERMANENT_SESSION_LIFETIME=timedelta(minutes=15), # 15-minute session
     MAX_CONTENT_LENGTH=10 * 1024,                     # reject oversized bodies
 )
-Talisman(app, force_https=IS_PROD)                    # secure headers + CSP
+CSP = {                                               # allow only our own files + Google Fonts
+    "default-src": "'self'",
+    "style-src": ["'self'", "https://fonts.googleapis.com"],
+    "font-src": ["https://fonts.gstatic.com"],
+    "object-src": "'none'",
+}
+Talisman(app, force_https=IS_PROD, content_security_policy=CSP)  # secure headers + CSP
 limiter = Limiter(get_remote_address, app=app, storage_uri="memory://")  # Availability
 
 
