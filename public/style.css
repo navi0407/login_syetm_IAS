@@ -1,4 +1,4 @@
-:root {
+ :root {
   --charcoal: #4a4a4a;
   --gray: #cbcbcb;
   --ivory: #ffffe3;
@@ -132,7 +132,6 @@ a {
   text-transform: capitalize;
 }
 
-/* Forms */
 .tabs {
   display: flex;
   gap: 0.25rem;
@@ -252,7 +251,6 @@ input:not([type="checkbox"]):focus {
   padding: 0.65rem 0.85rem;
   border-radius: 8px;
   font-size: 0.9rem;
-  /*border-left: 4px solid var(--slate);*/
   background: var(--ivory);
 }
 .alert:empty {
@@ -292,4 +290,4 @@ th {
   .container {
     padding-top: 1rem;
   }
-}
+} 

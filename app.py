@@ -1,6 +1,8 @@
-import os, re, secrets, hmac
-from functools import wraps
-from datetime import timedelta
+import os
+import re
+import secrets
+import hmac
+from datetime import datetime, timedelta
 
 import bcrypt
 import pymysql
@@ -10,218 +12,308 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_talisman import Talisman
 
-load_dotenv()
-IS_PROD = os.getenv("APP_ENV") == "production"
+load_dotenv() 
+
+MIN_PASSWORD_LENGTH = 12        
+MAX_PASSWORD_BYTES = 72         
+
+# Login protection
+MAX_FAILED_ATTEMPTS = 5         
+LOCKOUT_MINUTES = 15           
+SESSION_MINUTES = 15            
+RATE_LIMIT = "20 per 15 minutes"  
+BCRYPT_COST = 12                
+
+AUDIT_LOG_LIMIT = 50           
+ADMIN_ROLE = "admin"
+USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_]{3,30}$")        
+EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")     
+
+MESSAGES = {
+    "bad_login": "Invalid username or password.",
+    "locked": "Account temporarily locked. Try again in 15 minutes.",
+    "bad_details": "Check your details: username 3-30 letters/numbers/_, valid email, "
+                   "password of 12+ characters with upper case, lower case and a number, "
+                   "and consent ticked.",
+    "taken": "Username or email is already in use.",
+    "bad_request": "Invalid request.",
+    "not_logged_in": "Please log in.",
+    "forbidden": "Forbidden.",
+    "too_many": "Too many attempts. Please try again later.",
+    "generic_error": "Something went wrong. Try again.",
+}
+
+DB_HOST = os.getenv("DB_HOST")
+DB_PORT = int(os.getenv("DB_PORT", "3306"))
+DB_USER = os.getenv("DB_USER")
+DB_PASSWORD = os.getenv("DB_PASS")
+DB_NAME = os.getenv("DB_NAME")
+IS_PRODUCTION = os.getenv("APP_ENV") == "production"
 
 app = Flask(__name__, static_folder="public", static_url_path="")
-app.config.update(
-    SECRET_KEY=os.environ["SECRET_KEY"],              # never hard-code secrets
-    SESSION_COOKIE_HTTPONLY=True,                     # JS cannot read the cookie
-    SESSION_COOKIE_SAMESITE="Strict",
-    SESSION_COOKIE_SECURE=IS_PROD,                    # HTTPS only in production
-    PERMANENT_SESSION_LIFETIME=timedelta(minutes=15), # 15-minute session
-    MAX_CONTENT_LENGTH=10 * 1024,                     # reject oversized bodies
-)
-CSP = {                                               # allow only our own files + Google Fonts
+
+app.config["SECRET_KEY"] = os.environ["SECRET_KEY"]             
+app.config["SESSION_COOKIE_HTTPONLY"] = True                    
+app.config["SESSION_COOKIE_SAMESITE"] = "Strict"                 
+app.config["SESSION_COOKIE_SECURE"] = IS_PRODUCTION              
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(minutes=SESSION_MINUTES)
+app.config["MAX_CONTENT_LENGTH"] = 10 * 1024                     
+
+CONTENT_SECURITY_POLICY = {
     "default-src": "'self'",
     "style-src": ["'self'", "https://fonts.googleapis.com"],
     "font-src": ["https://fonts.gstatic.com"],
     "object-src": "'none'",
 }
-Talisman(app, force_https=IS_PROD, content_security_policy=CSP)  # secure headers + CSP
-limiter = Limiter(get_remote_address, app=app, storage_uri="memory://")  # Availability
+Talisman(app, force_https=IS_PRODUCTION, content_security_policy=CONTENT_SECURITY_POLICY)
 
+limiter = Limiter(get_remote_address, app=app, storage_uri="memory://")
 
-# def get_db():
-#     return pymysql.connect(
-#         host=os.getenv("DB_HOST"), user=os.getenv("DB_USER"),
-#         password=os.getenv("DB_PASS"), database=os.getenv("DB_NAME"),
-#         cursorclass=pymysql.cursors.DictCursor, autocommit=True)
-def get_db():
+FAKE_HASH = bcrypt.hashpw(b"fake-password", bcrypt.gensalt(BCRYPT_COST))
+
+def get_connection():
+    """Open a connection to MySQL."""
     return pymysql.connect(
-        host=os.getenv("DB_HOST"),
-        port=int(os.getenv("DB_PORT", 4000)),
-        user=os.getenv("DB_USER"),
-        password=os.getenv("DB_PASS"),
-        database=os.getenv("DB_NAME"),
-        cursorclass=pymysql.cursors.DictCursor,
-        autocommit=True,
-        ssl_verify_cert=True,
-        ssl_verify_identity=True
+        host=DB_HOST, port=DB_PORT, user=DB_USER,
+        password=DB_PASSWORD, database=DB_NAME,
+        cursorclass=pymysql.cursors.DictCursor,   
+        autocommit=True,                          
     )
 
 
-def log(user_id, name, event):                        # Non-repudiation: audit trail
+def run_select_one(sql, values=()):
+    """Run a SELECT and return the first row (or None)."""
+    connection = get_connection()
+    cursor = connection.cursor()
+    cursor.execute(sql, values)       
+    row = cursor.fetchone()
+    connection.close()
+    return row
+
+
+def run_select_all(sql, values=()):
+    """Run a SELECT and return every row."""
+    connection = get_connection()
+    cursor = connection.cursor()
+    cursor.execute(sql, values)
+    rows = cursor.fetchall()
+    connection.close()
+    return rows
+
+
+def run_change(sql, values=()):
+    """Run an INSERT or UPDATE."""
+    connection = get_connection()
+    cursor = connection.cursor()
+    cursor.execute(sql, values)
+    connection.close()
+
+
+def find_user(username):
+    """Return the user row for this username, or None if not found."""
+    return run_select_one("SELECT * FROM users WHERE username = %s", (username,))
+
+def write_log(user_id, username, event):
+    """Save who did what, and from which IP address."""
     try:
-        conn = get_db()
-        with conn.cursor() as c:
-            c.execute("INSERT INTO audit_logs (user_id, username_tried, event, ip) VALUES (%s,%s,%s,%s)",
-                      (user_id, (name or "")[:50], event, request.remote_addr))
-        conn.close()
+        run_change(
+            "INSERT INTO audit_logs (user_id, username_tried, event, ip) VALUES (%s, %s, %s, %s)",
+            (user_id, str(username)[:50], event, request.remote_addr),
+        )
     except Exception:
-        pass
+        pass    
+
+def username_is_valid(username):
+    if not isinstance(username, str):
+        return False
+    return USERNAME_PATTERN.match(username) is not None
 
 
-USER_RE = re.compile(r"^[A-Za-z0-9_]{3,30}$")
-EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+def email_is_valid(email):
+    if not isinstance(email, str):
+        return False
+    return EMAIL_PATTERN.match(email) is not None
 
 
-def strong(p):                                        # password STANDARD
-    return (isinstance(p, str) and 12 <= len(p) and len(p.encode()) <= 72
-            and re.search(r"[a-z]", p) and re.search(r"[A-Z]", p) and re.search(r"\d", p))
+def password_is_strong(password):
+    if not isinstance(password, str):
+        return False
+    if len(password) < MIN_PASSWORD_LENGTH:
+        return False
+    if len(password.encode()) > MAX_PASSWORD_BYTES:
+        return False
+    has_lower = re.search("[a-z]", password) is not None
+    has_upper = re.search("[A-Z]", password) is not None
+    has_number = re.search("[0-9]", password) is not None
+    return has_lower and has_upper and has_number
+
+def error_response(message, status_code):
+    """Send an error message to the browser."""
+    return jsonify(error=message), status_code
+
+def is_logged_in():
+    return "user" in session
+
+def is_admin():
+    if not is_logged_in():
+        return False
+    return session["user"]["role"] == ADMIN_ROLE
+
+def user_is_locked(user):
+    """True if the account is still inside its lockout time."""
+    if user["locked_until"] is None:
+        return False
+    return user["locked_until"] > datetime.now()
+
+def record_failed_attempt(user):
+    """Add one failed attempt. Lock the account after too many."""
+    attempts = user["failed_attempts"] + 1
+    if attempts >= MAX_FAILED_ATTEMPTS:
+        unlock_time = datetime.now() + timedelta(minutes=LOCKOUT_MINUTES)
+        run_change("UPDATE users SET failed_attempts = 0, locked_until = %s WHERE id = %s",
+                   (unlock_time, user["id"]))
+    else:
+        run_change("UPDATE users SET failed_attempts = %s WHERE id = %s",
+                   (attempts, user["id"]))
 
 
-def err(message, code):
-    return jsonify(error=message), code
+def csrf_token_is_valid():
+    """Compare the token sent by the page with the one saved in the session."""
+    saved_token = session.get("csrf")
+    sent_token = request.headers.get("X-CSRF-Token", "")
+    if not saved_token:
+        return False
+    return hmac.compare_digest(sent_token, saved_token)
 
+@app.before_request
+def check_csrf_token():
+    """Runs before every request. Blocks forged POST requests."""
+    if request.method != "POST":
+        return
+    if not request.path.startswith("/api"):
+        return
+    if not csrf_token_is_valid():
+        return error_response(MESSAGES["bad_request"], 403)
 
-# ---------- CSRF protection (Integrity) ----------
+@app.get("/")
+def home_page():
+    return send_from_directory(app.static_folder, "index.html")
+
 @app.get("/api/csrf")
-def csrf():
-    session.setdefault("csrf", secrets.token_hex(32))
+def get_csrf_token():
+    """Give the page a secret token to attach to every POST."""
+    if "csrf" not in session:
+        session["csrf"] = secrets.token_hex(32)
     return jsonify(token=session["csrf"])
 
 
-@app.before_request
-def check_csrf():
-    if request.method == "POST" and request.path.startswith("/api"):
-        sent = request.headers.get("X-CSRF-Token", "")
-        if not session.get("csrf") or not hmac.compare_digest(sent, session["csrf"]):
-            return err("Invalid request.", 403)
-
-
-# ---------- access control (Fail-safe defaults + Complete mediation) ----------
-def require_auth(f):
-    @wraps(f)
-    def wrapper(*a, **k):
-        if "user" not in session:
-            return err("Please log in.", 401)
-        return f(*a, **k)
-    return wrapper
-
-
-def require_role(role):
-    def deco(f):
-        @wraps(f)
-        def wrapper(*a, **k):
-            if session.get("user", {}).get("role") != role:
-                return err("Forbidden.", 403)
-            return f(*a, **k)
-        return wrapper
-    return deco
-
-
-@app.get("/")
-def home():
-    return send_from_directory(app.static_folder, "index.html")
-
-
-# ---------- register ----------
 @app.post("/api/register")
-@limiter.limit("20 per 15 minutes")
+@limiter.limit(RATE_LIMIT)
 def register():
-    d = request.get_json(silent=True) or {}
-    username, email, password = d.get("username", ""), d.get("email", ""), d.get("password")
-    if (not isinstance(username, str) or not USER_RE.match(username)
-            or not isinstance(email, str) or not EMAIL_RE.match(email)
-            or not strong(password) or d.get("consent") is not True):
-        return err("Check your details: username 3-30 letters/numbers/_, valid email, password of "
-                   "12+ characters with upper case, lower case and a number, and consent ticked.", 400)
-    pw_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt(12)).decode()   # salted + slow hash
+    data = request.get_json(silent=True) or {}
+    username = data.get("username", "")
+    email = data.get("email", "")
+    password = data.get("password", "")
+    consent = data.get("consent")
+
+    if not username_is_valid(username):
+        return error_response(MESSAGES["bad_details"], 400)
+    if not email_is_valid(email):
+        return error_response(MESSAGES["bad_details"], 400)
+    if not password_is_strong(password):
+        return error_response(MESSAGES["bad_details"], 400)
+    if consent is not True:
+        return error_response(MESSAGES["bad_details"], 400)
+
+    password_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt(BCRYPT_COST)).decode()
+
     try:
-        conn = get_db()
-        with conn.cursor() as c:                      # parameterized query = no SQL injection
-            c.execute("INSERT INTO users (username, email, password_hash, consent_at) VALUES (%s,%s,%s,NOW())",
-                      (username, email.lower(), pw_hash))
-        conn.close()
+        run_change(
+            "INSERT INTO users (username, email, password_hash, consent_at) VALUES (%s, %s, %s, %s)",
+            (username, email.lower(), password_hash, datetime.now()),
+        )
     except pymysql.err.IntegrityError:
-        return err("Username or email is already in use.", 409)
-    except Exception:
-        return err("Something went wrong. Try again.", 500)   # no revealing errors
-    log(None, username, "REGISTER")
+        return error_response(MESSAGES["taken"], 409)
+
+    write_log(None, username, "REGISTER")
     return jsonify(message="Account created. You can log in now."), 201
 
-
-# ---------- login ----------
-DUMMY = bcrypt.hashpw(b"dummy-password", bcrypt.gensalt(12))   # equalizes timing for unknown users
-
-
 @app.post("/api/login")
-@limiter.limit("20 per 15 minutes")
+@limiter.limit(RATE_LIMIT)
 def login():
-    d = request.get_json(silent=True) or {}
-    username, password = d.get("username"), d.get("password")
-    fail = lambda: err("Invalid username or password.", 401)    # same message always
-    if not isinstance(username, str) or not isinstance(password, str) or len(password.encode()) > 72:
-        return fail()
-    try:
-        conn = get_db()
-        with conn.cursor() as c:
-            c.execute("SELECT *, (locked_until IS NOT NULL AND locked_until > NOW()) AS is_locked "
-                      "FROM users WHERE username = %s", (username,))
-            u = c.fetchone()
-            if not u:
-                bcrypt.checkpw(password.encode(), DUMMY)
-                log(None, username, "LOGIN_FAIL")
-                return fail()
-            if u["is_locked"]:
-                log(u["id"], u["username"], "LOGIN_LOCKED")
-                return err("Account temporarily locked. Try again in 15 minutes.", 423)
-            if not bcrypt.checkpw(password.encode(), u["password_hash"].encode()):
-                n = u["failed_attempts"] + 1
-                if n >= 5:
-                    c.execute("UPDATE users SET failed_attempts=0, locked_until=DATE_ADD(NOW(), INTERVAL 15 MINUTE) WHERE id=%s", (u["id"],))
-                else:
-                    c.execute("UPDATE users SET failed_attempts=%s WHERE id=%s", (n, u["id"]))
-                log(u["id"], u["username"], "LOGIN_FAIL")
-                return fail()
-            c.execute("UPDATE users SET failed_attempts=0, locked_until=NULL WHERE id=%s", (u["id"],))
-        conn.close()
-    except Exception:
-        return err("Something went wrong. Try again.", 500)
-    session.clear()                                   # fresh session after login
-    session.permanent = True
-    session["user"] = {"id": u["id"], "username": u["username"], "role": u["role"]}
+    data = request.get_json(silent=True) or {}
+    username = data.get("username")
+    password = data.get("password")
+
+    if not isinstance(username, str) or not isinstance(password, str):
+        return error_response(MESSAGES["bad_login"], 401)
+    if len(password.encode()) > MAX_PASSWORD_BYTES:
+        return error_response(MESSAGES["bad_login"], 401)
+
+    user = find_user(username)
+    if user is None:
+        bcrypt.checkpw(password.encode(), FAKE_HASH)
+        write_log(None, username, "LOGIN_FAIL")
+        return error_response(MESSAGES["bad_login"], 401)
+
+    if user_is_locked(user):
+        write_log(user["id"], user["username"], "LOGIN_LOCKED")
+        return error_response(MESSAGES["locked"], 423)
+
+    password_is_correct = bcrypt.checkpw(password.encode(), user["password_hash"].encode())
+    if not password_is_correct:
+        record_failed_attempt(user)
+        write_log(user["id"], user["username"], "LOGIN_FAIL")
+        return error_response(MESSAGES["bad_login"], 401)
+
+    run_change("UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = %s", (user["id"],))
+    session.clear()                       
+    session.permanent = True              
+    session["user"] = {"id": user["id"], "username": user["username"], "role": user["role"]}
     session["csrf"] = secrets.token_hex(32)
-    log(u["id"], u["username"], "LOGIN_OK")
+    write_log(user["id"], user["username"], "LOGIN_OK")
     return jsonify(message="Welcome!", csrf=session["csrf"])
 
-
-# ---------- protected routes ----------
 @app.get("/api/me")
-@require_auth
-def me():
+def current_user():
+    if not is_logged_in():
+        return error_response(MESSAGES["not_logged_in"], 401)
     return jsonify(session["user"])
 
-
 @app.post("/api/logout")
-@require_auth
 def logout():
-    u = session["user"]
+    if not is_logged_in():
+        return error_response(MESSAGES["not_logged_in"], 401)
+    user = session["user"]
     session.clear()
-    log(u["id"], u["username"], "LOGOUT")
+    write_log(user["id"], user["username"], "LOGOUT")
     return jsonify(message="Logged out.")
 
-
 @app.get("/api/admin/logs")
-@require_auth
-@require_role("admin")
-def admin_logs():
-    conn = get_db()
-    with conn.cursor() as c:
-        c.execute("SELECT id, username_tried, event, ip, created_at FROM audit_logs ORDER BY id DESC LIMIT 50")
-        rows = c.fetchall()
-    conn.close()
-    for r in rows:
-        r["created_at"] = str(r["created_at"])
-    return jsonify(rows)
+def audit_log():
+    if not is_logged_in():
+        return error_response(MESSAGES["not_logged_in"], 401)
+    if not is_admin():
+        return error_response(MESSAGES["forbidden"], 403)
 
+    rows = run_select_all(
+        "SELECT id, username_tried, event, ip, created_at FROM audit_logs ORDER BY id DESC LIMIT %s",
+        (AUDIT_LOG_LIMIT,),
+    )
+    logs = []
+    for row in rows:
+        row["created_at"] = str(row["created_at"]) 
+        logs.append(row)
+    return jsonify(logs)
 
 @app.errorhandler(Exception)
-def handle_error(e):                                  # never leak stack traces
-    code = getattr(e, "code", 500)
-    return err("Request failed." if code != 404 else "Not found.", code if isinstance(code, int) else 500)
-
+def handle_any_error(error):
+    status_code = getattr(error, "code", 500)
+    if not isinstance(status_code, int):
+        status_code = 500
+    if status_code == 429:
+        return error_response(MESSAGES["too_many"], 429)
+    return error_response(MESSAGES["generic_error"], status_code)
 
 if __name__ == "__main__":
-    app.run(port=3000, debug=False)                   # debug off: no revealing errors
+    app.run(port=3000, debug=False)
