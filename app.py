@@ -17,7 +17,6 @@ load_dotenv()
 MIN_PASSWORD_LENGTH = 12        
 MAX_PASSWORD_BYTES = 72         
 
-# Login protection
 MAX_FAILED_ATTEMPTS = 5         
 LOCKOUT_MINUTES = 15           
 SESSION_MINUTES = 15            
