@@ -67,6 +67,14 @@
               autocomplete="current-password"
               required
             />
+            <label class="check">
+              <input
+                type="checkbox"
+                class="show-password-box"
+                data-target="lPass"
+              />
+              <span>Show password</span>
+            </label>
           </div>
           <button class="btn btn-block" type="submit">Log in</button>
         </form>
@@ -76,11 +84,20 @@
             <label for="rUser">Username</label>
             <input
               id="rUser"
+              name="username"
               maxlength="30"
               pattern="[A-Za-z0-9_]{3,30}"
               autocomplete="username"
               required
             />
+            <label class="check">
+              <input
+                type="checkbox"
+                class="show-password-box"
+                data-target="rPass"
+              />
+              <span>Show password</span>
+            </label>
           </div>
           <div class="field">
             <label for="rEmail">Email</label>
