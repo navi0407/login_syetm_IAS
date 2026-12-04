@@ -12,6 +12,7 @@ from flask import Flask, jsonify, request, session, send_from_directory
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_talisman import Talisman
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 load_dotenv() 
 
@@ -52,6 +53,7 @@ DB_USE_TLS = os.getenv("DB_USE_TLS", "false") == "true"   # true for cloud datab
 IS_PRODUCTION = os.getenv("APP_ENV") == "production"
 
 app = Flask(__name__, static_folder="public", static_url_path="")
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 
 app.config["SECRET_KEY"] = os.environ["SECRET_KEY"]             
 app.config["SESSION_COOKIE_HTTPONLY"] = True                    
@@ -322,7 +324,7 @@ def audit_log():
 
 @app.errorhandler(Exception)
 def handle_any_error(error):
-    print("SERVER ERROR:", error)   # shows the real problem in the terminal only
+    print("SERVER ERROR:", error, flush=True)   # shows the real problem in the terminal only
     status_code = getattr(error, "code", 500)
     if not isinstance(status_code, int):
         status_code = 500
