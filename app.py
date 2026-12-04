@@ -5,6 +5,7 @@ import hmac
 from datetime import datetime, timedelta
 
 import bcrypt
+import certifi
 import pymysql
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request, session, send_from_directory
@@ -47,6 +48,7 @@ DB_PORT = int(os.getenv("DB_PORT", "3306"))
 DB_USER = os.getenv("DB_USER")
 DB_PASSWORD = os.getenv("DB_PASS")
 DB_NAME = os.getenv("DB_NAME")
+DB_USE_TLS = os.getenv("DB_USE_TLS", "false") == "true"   # true for cloud databases such as TiDB
 IS_PRODUCTION = os.getenv("APP_ENV") == "production"
 
 app = Flask(__name__, static_folder="public", static_url_path="")
@@ -71,12 +73,25 @@ limiter = Limiter(get_remote_address, app=app, storage_uri="memory://")
 FAKE_HASH = bcrypt.hashpw(b"fake-password", bcrypt.gensalt(BCRYPT_COST))
 
 def get_connection():
-    """Open a connection to MySQL."""
+    """Open a connection to the database."""
+    if DB_USE_TLS:
+        # Cloud database: the connection must be encrypted (TLS)
+        return pymysql.connect(
+            host=DB_HOST, port=DB_PORT, user=DB_USER,
+            password=DB_PASSWORD, database=DB_NAME,
+            cursorclass=pymysql.cursors.DictCursor,
+            autocommit=True,
+            ssl_ca=certifi.where(),          # list of trusted certificate authorities
+            ssl_verify_cert=True,            # check the server's certificate
+            ssl_verify_identity=True,        # check the server name matches
+        )
+
+    # Local database (XAMPP / MySQL on this computer)
     return pymysql.connect(
         host=DB_HOST, port=DB_PORT, user=DB_USER,
         password=DB_PASSWORD, database=DB_NAME,
-        cursorclass=pymysql.cursors.DictCursor,   
-        autocommit=True,                          
+        cursorclass=pymysql.cursors.DictCursor,
+        autocommit=True,
     )
 
 
@@ -307,6 +322,7 @@ def audit_log():
 
 @app.errorhandler(Exception)
 def handle_any_error(error):
+    print("SERVER ERROR:", error)   # shows the real problem in the terminal only
     status_code = getattr(error, "code", 500)
     if not isinstance(status_code, int):
         status_code = 500
